@@ -21,7 +21,7 @@ const server = http.createServer((req, res) => {
 server.listen(process.env.PORT || 3000, () => console.log('Server listo'));
 
 async function iniciar() {
-  const { state, saveCreds } = await useMultiFileAuthState('auth_info');
+  const { state, saveCreds } = await useMultiFileAuthState('auth_info_v2');
   const sock = makeWASocket({
     auth: state,
     logger: pino({ level: 'silent' }),
