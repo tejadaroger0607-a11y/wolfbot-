@@ -1,7 +1,9 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode');
 const http = require('http');
 const pino = require('pino');
+const sharp = require('sharp');
+const googleTTS = require('google-tts-api');
 
 let qrImage = '';
 let conectado = false;
@@ -45,11 +47,8 @@ async function iniciar() {
     if (connection === 'close') {
       const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
       console.log('Desconectado, reconectando...', shouldReconnect);
-      if (shouldReconnect) {
-        setTimeout(() => iniciar(), 3000);
-      } else {
-        conectado = false;
-      }
+      if (shouldReconnect) setTimeout(() => iniciar(), 3000);
+      else conectado = false;
     }
   });
 
@@ -74,7 +73,7 @@ async function iniciar() {
     const respuestas8 = ['Sí, de una', 'No bro, ni lo intentes', 'Puede ser...', 'Obvio que sí 🔥', 'Pregúntame mañana', '100% que sí', 'Nel, mejor no', 'Sin duda alguna'];
 
     if (cmd === 'ping') return responder('¡Pong! WolfBot activo 🐺⚡');
-    if (cmd === 'menu' || cmd === 'help' || cmd === 'ayuda') return responder(`🐺 *WOLFBOT - MENÚ* 🐺\n\n*!ping* - Ver si estoy vivo\n*!menu* - Ver este menú\n*!info* - Info del bot\n*!hora* - Hora actual\n*!fecha* - Fecha de hoy\n*!chiste* - Te cuento un chiste\n*!dado* - Tira un dado 🎲\n*!moneda* - Cara o sello 🪙\n*!8ball* + pregunta - Te respondo con la bola mágica\n*!amor* + @alguien - Calcula tu amor ❤️\n*!decir* + texto - Repito lo que digas\n*!tag* - Menciona a todos (solo grupos)\n*!hola* - Te saludo`);
+    if (cmd === 'menu' || cmd === 'help' || cmd === 'ayuda') return responder(`🐺 *WOLFBOT - MENÚ* 🐺\n\n*!ping* - Ver si estoy vivo\n*!menu* - Ver este menú\n*!info* - Info del bot\n*!hora* - Hora actual\n*!fecha* - Fecha de hoy\n*!chiste* - Te cuento un chiste\n*!dado* - Tira un dado 🎲\n*!moneda* - Cara o sello 🪙\n*!8ball* + pregunta - Bola mágica\n*!amor* + @alguien - Calcula tu amor ❤️\n*!decir* + texto - Lo digo con audio 🔊\n*!tag* - Menciona a todos (solo grupos)\n*!hola* - Te saludo\n*!sticker* - Convierte una foto en sticker (responde a una foto con !sticker)`);
     if (cmd === 'info') return responder('🐺 *WolfBot*\nCreador: Tú 👑\nVersión: 2.0\nEstado: Activo 24/7 en Render\nLibrería: Baileys');
     if (cmd === 'hora') return responder('🕐 Hora actual: ' + new Date().toLocaleTimeString('es-EC', { timeZone: 'America/Guayaquil' }));
     if (cmd === 'fecha') return responder('📅 Hoy es: ' + new Date().toLocaleDateString('es-EC', { timeZone: 'America/Guayaquil', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }));
@@ -91,8 +90,30 @@ async function iniciar() {
       return responder(`❤️ Calculando amor...\nTu amor con ${resto || 'esa persona'} es de: *${pct}%* ${pct > 80 ? '🔥 ¡Son el uno para el otro!' : pct > 50 ? '😍 Hay química' : '😅 Mejor como amigos'}`);
     }
     if (cmd === 'decir') {
-      if (!resto) return responder('Dime qué quieres que repita, ejemplo: *!decir hola bro*');
-      return responder(resto);
+      if (!resto) return responder('Dime qué quieres que diga con audio, ejemplo: *!decir hola cracks*');
+      try {
+        const url = googleTTS.getAudioUrl(resto, { lang: 'es', slow: false, host: 'https://translate.google.com' });
+        const resAudio = await fetch(url);
+        const buffer = Buffer.from(await resAudio.arrayBuffer());
+        return sock.sendMessage(jid, { audio: buffer, mimetype: 'audio/mp4', ptt: true }, { quoted: m });
+      } catch (e) {
+        console.log('Error audio:', e);
+        return responder(resto);
+      }
+    }
+    if (cmd === 'sticker' || cmd === 's') {
+      const quoted = m.message.extendedTextMessage?.contextInfo?.quotedMessage;
+      const quotedKey = quoted ? { ...m.key, id: m.message.extendedTextMessage.contextInfo.stanzaId, participant: m.message.extendedTextMessage.contextInfo.participant } : null;
+      const targetMsg = quoted ? { message: quoted, key: quotedKey } : m;
+      if (!targetMsg.message?.imageMessage && !quoted) return responder('Mándame una foto con el texto *!sticker* o responde a una foto con *!sticker* 🖼️');
+      try {
+        const buffer = await downloadMediaMessage(targetMsg, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+        const webp = await sharp(buffer).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp().toBuffer();
+        return sock.sendMessage(jid, { sticker: webp }, { quoted: m });
+      } catch (e) {
+        console.log('Error sticker:', e);
+        return responder('No pude hacer el sticker bro, intenta con otra foto 😅');
+      }
     }
     if (cmd === 'tag') {
       try {
