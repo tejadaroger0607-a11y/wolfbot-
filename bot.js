@@ -1,52 +1,61 @@
-const { Client, LocalAuth, version } = require('whatsapp-web.js');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = require('@whiskeysockets/baileys');
 const qrcode = require('qrcode');
 const http = require('http');
+const pino = require('pino');
 
 let qrImage = '';
+let conectado = false;
 
 const server = http.createServer((req, res) => {
   if (qrImage) {
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(`<h1 style="font-family:sans-serif;text-align:center">Escanea este QR con WhatsApp</h1><div style="display:flex;justify-content:center"><img src="${qrImage}" style="width:350px;height:350px"></div><p style="text-align:center">Se recarga solo cada 15 seg</p><script>setTimeout(()=>location.reload(), 15000)</script>`);
+    res.end(`<h1 style="font-family:sans-serif;text-align:center">Escanea este QR con WhatsApp</h1><div style="display:flex;justify-content:center"><img src="${qrImage}" style="width:350px;height:350px"></div><p style="text-align:center">Se recarga solo cada 10 seg</p><script>setTimeout(()=>location.reload(), 10000)</script>`);
+  } else if (conectado) {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<h1 style="font-family:sans-serif;text-align:center">✅ Bot conectado!</h1>');
   } else {
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end('<h1 style="font-family:sans-serif;text-align:center">Bot conectado o esperando QR...</h1><script>setTimeout(()=>location.reload(), 10000)</script>');
+    res.end('<h1 style="font-family:sans-serif;text-align:center">Esperando QR...</h1><script>setTimeout(()=>location.reload(), 5000)</script>');
   }
 });
 server.listen(process.env.PORT || 3000, () => console.log('Server listo'));
 
-console.log('Iniciando cliente de WhatsApp...');
+async function iniciar() {
+  const { state, saveCreds } = await useMultiFileAuthState('auth_info');
+  const sock = makeWASocket({
+    auth: state,
+    logger: pino({ level: 'silent' }),
+    printQRInTerminal: false,
+    browser: ['WolfBot', 'Chrome', '1.0.0']
+  });
 
-const client = new Client({
-  authStrategy: new LocalAuth(),
-  webVersionCache: {
-    type: 'remote',
-    remotePath: 'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/2.3000.1017052157-alpha.html',
-  },
-  puppeteer: {
-    headless: true,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-dev-shm-usage',
-      '--disable-gpu',
-      '--disable-blink-features=AutomationControlled',
-      '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    ]
-  }
-});
+  sock.ev.on('creds.update', saveCreds);
 
-client.on('qr', async (qr) => {
-  console.log('QR recibido');
-  qrImage = await qrcode.toDataURL(qr);
-});
+  sock.ev.on('connection.update', async (update) => {
+    const { connection, lastDisconnect, qr } = update;
+    if (qr) {
+      console.log('QR recibido');
+      qrImage = await qrcode.toDataURL(qr);
+    }
+    if (connection === 'open') {
+      console.log('¡Bot listo!');
+      conectado = true;
+      qrImage = '';
+    }
+    if (connection === 'close') {
+      const shouldReconnect = lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+      console.log('Desconectado, reconectando...', shouldReconnect);
+      if (shouldReconnect) iniciar();
+    }
+  });
 
-client.on('ready', () => {
-  console.log('¡Bot listo!');
-  qrImage = '';
-});
-
-client.on('auth_failure', (msg) => console.log('Fallo auth:', msg));
-client.on('disconnected', (reason) => console.log('Desconectado:', reason));
-
-client.initialize().catch(e => console.log('Error al iniciar:', e));
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    const m = messages[0];
+    if (!m.message || m.key.fromMe) return;
+    const texto = m.message.conversation || m.message.extendedTextMessage?.text || '';
+    if (texto.toLowerCase() === '!ping') {
+      await sock.sendMessage(m.key.remoteJid, { text: '¡Pong! WolfBot activo 🐺' });
+    }
+  });
+}
+iniciar();
