@@ -95,7 +95,7 @@ async function iniciar() {
         const url = googleTTS.getAudioUrl(resto, { lang: 'es', slow: false, host: 'https://translate.google.com' });
         const resAudio = await fetch(url);
         const buffer = Buffer.from(await resAudio.arrayBuffer());
-        return sock.sendMessage(jid, { audio: buffer, mimetype: 'audio/mp4', ptt: true }, { quoted: m });
+        return sock.sendMessage(jid, { audio: buffer, mimetype: 'audio/mpeg', fileName: 'wolfbot.mp3' }, { quoted: m });
       } catch (e) {
         console.log('Error audio:', e);
         return responder(resto);
