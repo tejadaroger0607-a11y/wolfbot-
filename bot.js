@@ -1,41 +1,43 @@
-const { Client, LocalAuth, MessageMedia } = require('whatsapp-web.js');
-const qrcode = require('qrcode-terminal');
-const googleTTS = require('google-tts-api');
+const { Client, LocalAuth } = require('whatsapp-web.js');
+const qrcode = require('qrcode');
+const http = require('http');
+
+let qrImage = '';
+
+const server = http.createServer((req, res) => {
+  if (qrImage) {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<h1 style="font-family:sans-serif;text-align:center">Escanea este QR con WhatsApp</h1><div style="display:flex;justify-content:center"><img src="${qrImage}" style="width:350px;height:350px"></div><p style="text-align:center">Recarga la pagina si cambia el QR</p><script>setTimeout(()=>location.reload(), 15000)</script>`);
+  } else {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<h1 style="font-family:sans-serif;text-align:center">Bot conectado o esperando QR...</h1>');
+  }
+});
+server.listen(process.env.PORT || 3000, () => console.log('Server listo'));
 
 const client = new Client({
-    authStrategy: new LocalAuth(),
-    puppeteer: {
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu', '--disable-dev-shm-usage']
-    }
+  authStrategy: new LocalAuth(),
+  puppeteer: {
+    headless: true,
+    executablePath: '/usr/bin/chromium',
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote']
+  }
 });
 
-client.on('qr', (qr) => {
-    qrcode.generate(qr, {small: true});
-    console.log('Escanea este QR bro');
+client.on('qr', async (qr) => {
+  console.log('QR recibido');
+  qrImage = await qrcode.toDataURL(qr);
 });
 
 client.on('ready', () => {
-    console.log('Bot prendido!');
+  console.log('¡Bot listo!');
+  qrImage = '';
 });
 
 client.on('message', async (msg) => {
-    if (!msg.body.startsWith('!decir ')) return;
-    const texto = msg.body.replace('!decir ', '').trim();
-    if (!texto) return;
-    if (texto.length > 100) {
-        client.sendMessage(msg.from, 'Bro, muy largo, menos de 100 letras');
-        return;
-    }
-    console.log('Va a decir: ' + texto);
-    try {
-        const base64 = await googleTTS.getAudioBase64(texto, { lang: 'es', slow: false, host: 'https://translate.google.com' });
-        const media = new MessageMedia('audio/mp3', base64, 'audio.mp3');
-        await client.sendMessage(msg.from, media);
-        console.log('Listo!');
-    } catch (e) {
-        console.log('Error: ' + e);
-        client.sendMessage(msg.from, 'No pude decir eso bro');
-    }
+  if (msg.body.toLowerCase() === 'hola') {
+    msg.reply('Hola bro, soy tu bot 🤖');
+  }
 });
 
 client.initialize();
