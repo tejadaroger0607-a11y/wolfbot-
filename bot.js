@@ -15,12 +15,13 @@ const server = http.createServer((req, res) => {
 });
 server.listen(process.env.PORT || 3000, () => console.log('Server listo'));
 
+console.log('Iniciando cliente de WhatsApp...');
+
 const client = new Client({
   authStrategy: new LocalAuth(),
   puppeteer: {
     headless: true,
-    executablePath: '/usr/bin/chromium',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote']
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--no-zygote', '--single-process']
   }
 });
 
@@ -34,10 +35,7 @@ client.on('ready', () => {
   qrImage = '';
 });
 
-client.on('message', async (msg) => {
-  if (msg.body.toLowerCase() === 'hola') {
-    msg.reply('Hola bro, soy tu bot 🤖');
-  }
-});
+client.on('auth_failure', (msg) => console.log('Fallo auth:', msg));
+client.on('disconnected', (reason) => console.log('Desconectado:', reason));
 
-client.initialize();
+client.initialize().catch(e => console.log('Error al iniciar:', e));
